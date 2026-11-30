@@ -8,8 +8,8 @@
   <title>預約管理｜嘉義梅山太平</title>
   <link rel="icon" type="image/png" href="images/booking-favicon.png"><link rel="stylesheet" href="style.css">
   <script src="booking-card.js" defer></script>
-  <script src="kiln-stages.js" defer></script>
-  <script src="booking-admin.js?v=3" defer></script>
+  <script src="kiln-stages.js?v=2" defer></script>
+  <script src="booking-admin.js?v=4" defer></script>
 </head>
 <body>
   <header><a href="index.html" class="brand">嘉義梅山太平 <small>CRAFT &amp; SLOW</small></a></header>
@@ -28,6 +28,18 @@
           <button class="primary" type="submit">查詢或更新名單</button>
         </form>
         <button id="admin-logout" class="secondary" type="button">登出</button>
+        <details class="kiln-result" id="admin-kiln-works">
+          <summary>補登陶藝作品</summary>
+          <form id="admin-kiln-form" class="fields">
+            <label>作品名稱（管理用）
+              <input name="label" maxlength="80" required>
+            </label>
+            <label>目前進度 <select name="stage" required></select></label>
+            <button class="primary full" type="submit">建立查詢編號</button>
+          </form>
+          <p id="admin-kiln-status" role="status"></p>
+          <div id="admin-kiln-list"></div>
+        </details>
         <section aria-labelledby="closure-title" class="kiln-result">
           <h2 id="closure-title">臨時暫停預約</h2>
           <p>指定體驗將全天暫停接受新申請。若已有預約，請另外聯絡客人。</p>

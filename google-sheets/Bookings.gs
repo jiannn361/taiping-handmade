@@ -131,7 +131,41 @@ function listClosures(props, from) {
     .map(([date, experience]) => ({ date, experience }));
 }
 
+function runKilnWorkAction(spreadsheet, action, data) {
+  const tab = '補登陶藝作品';
+  const existingSheet = spreadsheet.getSheetByName(tab);
+  const createsSheet = !existingSheet && action === 'createKilnWork';
+  const sheet = createsSheet ? spreadsheet.insertSheet(tab) : existingSheet;
+  if (createsSheet) {
+    sheet.getRange(1, 1, 1, 4).setValues([['查詢編號', '作品名稱（管理用）', '作品進度', '更新日期']]);
+    sheet.setFrozenRows(1);
+  }
+  const count = sheet ? Math.max(0, sheet.getLastRow() - 1) : 0;
+  const workFromRow = ([code, label, stage, updated]) => ({ code, label, stage, updated });
+  if (action === 'listKilnWorks') {
+    return count ? sheet.getRange(2, 1, count, 4).getDisplayValues().filter(row => row[0]).reverse().map(workFromRow) : [];
+  }
+  const rowNumber = count ? findBookingRow(sheet, data.code) : null;
+  if (action === 'createKilnWork' && !rowNumber) {
+    if (sheet.getLastRow() === sheet.getMaxRows()) sheet.insertRowsAfter(sheet.getLastRow(), 1);
+    sheet.getRange(sheet.getLastRow() + 1, 1, 1, 4).setNumberFormat('@')
+      .setValues([[data.code, literalText(data.label), data.stage, data.updated]]);
+    return { code: data.code, label: data.label, stage: data.stage, updated: data.updated };
+  }
+  if (!rowNumber) return { missing: true };
+  const work = workFromRow(sheet.getRange(rowNumber, 1, 1, 4).getDisplayValues()[0]);
+  if (action === 'lookupKilnWork') return { stage: work.stage, updated: work.updated };
+  if (action === 'updateKilnWork' && work.stage !== data.stage) {
+    sheet.getRange(rowNumber, 3, 1, 2).setNumberFormat('@').setValues([[data.stage, data.updated]]);
+    return { ...work, stage: data.stage, updated: data.updated };
+  }
+  return work;
+}
+
 function runBookingAction(sheet, action, data, props) {
+  if (['listKilnWorks', 'createKilnWork', 'updateKilnWork', 'lookupKilnWork'].includes(action)) {
+    return runKilnWorkAction(sheet.getParent(), action, data);
+  }
   if (action === 'setClosure') {
     const keys = props.getKeys().filter(key => key.startsWith(CLOSURE_PREFIX));
     for (const key of keys) {

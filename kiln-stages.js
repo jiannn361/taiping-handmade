@@ -1,5 +1,6 @@
 const kilnStages = [
   ['drying', '乾燥中'],
+  ['trimming-bisque', '修坯／素燒'],
   ['waiting', '等待排窯'],
   ['firing', '燒製中'],
   ['inspection', '出窯檢查'],

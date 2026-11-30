@@ -15,6 +15,10 @@ function logout() {
   closureForm.reset();
   closureList.replaceChildren();
   closureStatus.textContent = '';
+  kilnWorksPanel.open = false;
+  kilnWorksForm.reset();
+  kilnWorksList.replaceChildren();
+  kilnWorksStatus.textContent = '';
   keyInput.value = '';
   codeInput.value = '';
   adminStatus.textContent = '';
@@ -225,6 +229,111 @@ window.addEventListener('pagehide', logout);
 const closureForm = document.getElementById('admin-closure-form');
 const closureList = document.getElementById('admin-closures');
 const closureStatus = document.getElementById('admin-closure-status');
+
+const kilnWorksPanel = document.getElementById('admin-kiln-works');
+const kilnWorksForm = document.getElementById('admin-kiln-form');
+const kilnWorksList = document.getElementById('admin-kiln-list');
+const kilnWorksStatus = document.getElementById('admin-kiln-status');
+
+function fillKilnSelect(select, stage) {
+  select.replaceChildren(...kilnStages.map(([key, label]) => new Option(label, key, false, key === stage)));
+}
+
+function kilnWorkCard(work, session) {
+  const entry = document.createElement('section');
+  entry.className = 'kiln-result';
+  const title = document.createElement('h3');
+  title.textContent = work.label;
+  const link = document.createElement('a');
+  link.href = 'kiln-status.html?code=' + encodeURIComponent(work.code);
+  link.textContent = work.code;
+  link.style.overflowWrap = 'anywhere';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'secondary';
+  copy.textContent = '複製查詢連結';
+  copy.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(link.href);
+      kilnWorksStatus.textContent = '已複製查詢連結。';
+    } catch {
+      kilnWorksStatus.textContent = '無法自動複製，可長按查詢編號複製連結。';
+    }
+  });
+  const updated = document.createElement('p');
+  updated.textContent = '最後更新｜' + work.updated;
+  const form = document.createElement('form');
+  form.className = 'fields';
+  const label = document.createElement('label');
+  const select = document.createElement('select');
+  fillKilnSelect(select, work.stage);
+  label.append('作品進度 ', select);
+  const save = document.createElement('button');
+  save.className = 'secondary';
+  save.textContent = '儲存進度';
+  form.append(label, save);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    save.disabled = true;
+    const saved = await requestKilnWorks(session, { code: work.code, stage: select.value });
+    if (saved && adminSession === session) entry.replaceWith(kilnWorkCard(saved.work, session));
+    save.disabled = false;
+  });
+  entry.append(title, link, copy, updated, form);
+  return entry;
+}
+
+async function requestKilnWorks(session, change) {
+  if (!session || adminSession !== session || session.kilnLoading) return;
+  session.kilnLoading = true;
+  kilnWorksStatus.textContent = change ? '儲存中…' : '讀取中…';
+  try {
+    const headers = { Authorization: 'Bearer ' + session.key, 'Content-Type': 'application/json' };
+    const response = await fetch('/api/bookings?kilnWorks=1', change
+      ? { method: 'PATCH', headers, body: JSON.stringify(change) }
+      : { headers, cache: 'no-store' });
+    const data = await response.json();
+    if (adminSession !== session) return;
+    if (!response.ok) throw new Error(data.error || '暫時無法讀寫作品進度。');
+    kilnWorksStatus.textContent = change ? '已儲存。' : data.works.length ? '' : '目前沒有補登作品。';
+    return data;
+  } catch (error) {
+    if (adminSession === session) kilnWorksStatus.textContent = error.message;
+  } finally {
+    session.kilnLoading = false;
+  }
+}
+
+fillKilnSelect(kilnWorksForm.elements.stage);
+kilnWorksPanel.addEventListener('toggle', async () => {
+  if (!kilnWorksPanel.open) return;
+  const session = adminSession;
+  const data = await requestKilnWorks(session);
+  if (data && adminSession === session) kilnWorksList.replaceChildren(...data.works.map(work => kilnWorkCard(work, session)));
+});
+kilnWorksForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const session = adminSession;
+  if (!session || session.kilnLoading) return;
+  const fields = Object.fromEntries(new FormData(kilnWorksForm));
+  if (!fields.label.trim()) {
+    kilnWorksStatus.textContent = '請填寫作品名稱。';
+    return;
+  }
+  const draft = JSON.stringify(fields);
+  if (session.kilnDraft !== draft) {
+    session.kilnDraft = draft;
+    session.kilnCode = 'KILN-' + crypto.randomUUID().replaceAll('-', '').toUpperCase();
+  }
+  const submit = event.submitter;
+  if (submit) submit.disabled = true;
+  const data = await requestKilnWorks(session, { ...fields, code: session.kilnCode });
+  if (submit) submit.disabled = false;
+  if (!data || adminSession !== session) return;
+  kilnWorksList.prepend(kilnWorkCard(data.work, session));
+  kilnWorksForm.reset();
+  delete session.kilnDraft;
+});
 
 async function loadClosures(session, change) {
   if (!session || adminSession !== session || session.closuresLoading) return;

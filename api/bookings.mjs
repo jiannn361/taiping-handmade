@@ -92,6 +92,31 @@ async function updateBooking(request, code) {
   }
 }
 
+async function manageKilnWorks(request) {
+  if (request.method === 'GET') {
+    const works = await bookings('listKilnWorks', {});
+    return Array.isArray(works) ? json({ works }) : kilnWorksUnavailable();
+  }
+  const body = await request.text();
+  if (body.length > 2048) return json({}, 413);
+  const { code, stage, label } = JSON.parse(body) ?? {};
+  const create = label !== undefined;
+  if (!/^KILN-[0-9A-F]{32}$/.test(code) || !kilnStages.some(([key]) => key === stage) ||
+      (create && (typeof label !== 'string' || !label.trim() || label.length > 80))) {
+    return json({ error: '請確認作品名稱與進度。' }, 400);
+  }
+  const work = await bookings(create ? 'createKilnWork' : 'updateKilnWork', {
+    code, stage, label: create ? label.trim() : undefined, updated: availability.today()
+  });
+  if (!work) return kilnWorksUnavailable();
+  if (work.missing) return json({ error: '查無這筆補登作品。' }, 404);
+  return json({ work });
+}
+
+function kilnWorksUnavailable() {
+  return json({ error: '補登功能尚未就緒，請將現有 Apps Script 部署為最新版。' }, 503);
+}
+
 async function linkLineBooking(request) {
   const body = await request.text();
   if (body.length > 4096) return json({}, 413);
@@ -147,7 +172,8 @@ export default {
     const params = new URL(request.url).searchParams;
     const publicClosures = request.method === 'GET' && params.has('availability');
     const publicLookup = request.method === 'POST' && params.has('lookup');
-    const adminRequest = !publicClosures && (request.method === 'GET' || request.method === 'PATCH');
+    const publicKiln = request.method === 'GET' && params.has('kilnCode');
+    const adminRequest = !publicClosures && !publicKiln && (request.method === 'GET' || request.method === 'PATCH');
     if (adminRequest) {
       if (settingIssue('BOOKING_ADMIN_KEY', hexKey)) return json({ error: '管理金鑰尚未設定，或格式不正確。' }, 503);
       const adminKey = process.env.BOOKING_ADMIN_KEY.trim();
@@ -156,7 +182,7 @@ export default {
     }
     const issues = [
       ...sheetsSetupIssues(),
-      ...(adminRequest || publicClosures || publicLookup ? [] : [settingIssue('LINE_CHANNEL_SECRET'), settingIssue('LINE_CHANNEL_ACCESS_TOKEN')])
+      ...(adminRequest || publicClosures || publicLookup || publicKiln ? [] : [settingIssue('LINE_CHANNEL_SECRET'), settingIssue('LINE_CHANNEL_ACCESS_TOKEN')])
     ].filter(Boolean);
     if (issues.length) {
       console.warn(`Booking setup: ${issues.join(', ')}`);
@@ -165,6 +191,14 @@ export default {
 
     try {
       if (publicLookup) return await lookup(request);
+      if (publicKiln) {
+        const code = params.get('kilnCode').trim().toUpperCase();
+        if (!/^KILN-[0-9A-F]{32}$/.test(code)) return json({}, 400);
+        const work = await bookings('lookupKilnWork', { code });
+        if (!work) return kilnWorksUnavailable();
+        if (work.missing) return json({}, 404);
+        return json({ stage: work.stage, updated: work.updated });
+      }
       if (request.method === 'POST') return params.has('link') ? await linkLineBooking(request) : await save(request);
       if (publicClosures || (adminRequest && request.method === 'GET' && params.has('closures'))) {
         const closures = await bookings('listClosures', { from: availability.today() });
@@ -172,6 +206,7 @@ export default {
         return json({ closures });
       }
       if (!adminRequest) return json({}, 405);
+      if (params.has('kilnWorks')) return await manageKilnWorks(request);
       if (request.method === 'PATCH' && params.has('closures')) {
         const body = await request.text();
         if (body.length > 512) return json({}, 413);
