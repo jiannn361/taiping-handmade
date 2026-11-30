@@ -25,7 +25,7 @@ lookupForm.addEventListener('submit', async event => {
     const booking = result.booking;
     bookingMessage.textContent = {
       pending: '待確認｜已收到申請，請等候工作室確認。',
-      confirmed: '已確認｜請依下列確認時段抵達集合地點。',
+      confirmed: booking.kilnStage ? '已確認｜可於下方查看陶藝作品進度。' : '已確認｜請依下列確認時段抵達集合地點。',
       reschedule: '需另約時段｜原申請時段無法安排，請留意工作室聯繫。'
     }[booking.status];
     const details = [
@@ -39,6 +39,13 @@ lookupForm.addEventListener('submit', async event => {
       const line = document.createElement('p');
       line.textContent = `${label}｜${value}`;
       bookingResult.append(line);
+    }
+    if (booking.kilnStage) {
+      const heading = document.createElement('h2');
+      heading.textContent = '陶藝作品進度';
+      const updated = document.createElement('p');
+      updated.textContent = '最後更新｜' + booking.kilnUpdated;
+      bookingResult.append(heading, renderKilnStages(booking.kilnStage), updated);
     }
     bookingResult.hidden = false;
   } catch (error) {

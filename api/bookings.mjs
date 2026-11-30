@@ -3,6 +3,7 @@ import '../config.js';
 import '../holidays.js';
 import availability from '../availability.js';
 import card from '../booking-card.js';
+import kilnStages from '../kiln-stages.js';
 import { bookingCode, bookings, hexKey, json, matchesSecret, settingIssue, sheetsSetupIssues } from '../_server/booking-store.mjs';
 
 const experiences = ['手拉胚', '陶杯刻畫', '植物槌染'];
@@ -36,25 +37,35 @@ async function lookup(request) {
   if (matches.length !== 1) {
     return json({ error: '查無符合的預約，請確認預約編號與手機號碼。' }, 404);
   }
-  const { experience, date, time, people, status } = matches[0];
+  const { experience, date, time, people, status, kilnStage, kilnUpdated } = matches[0];
   return json({ booking: { code: shortCode, experience, date, time, people, status,
+    ...(status === 'confirmed' && kilnStages.some(([stage]) => stage === kilnStage) ? { kilnStage, kilnUpdated } : {}),
     ...(status === 'confirmed' ? { location: bookingLocation(experience) } : {}) } });
 }
 
 async function updateBooking(request, code) {
   const body = await request.text();
   if (body.length > 512) return json({}, 413);
-  const { action = 'confirm', date, time } = (body ? JSON.parse(body) : {}) ?? {};
-  if (!['confirm', 'reschedule'].includes(action) || ((date !== undefined || time !== undefined) &&
-      (action !== 'confirm' || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+  const { action = 'confirm', date, time, stage } = (body ? JSON.parse(body) : {}) ?? {};
+  const changesSlot = action === 'changeSlot' || action === 'changeSlotAndNotify';
+  const sendsCard = action === 'confirm' || action === 'changeSlotAndNotify';
+  if (!['confirm', 'confirmSilently', 'reschedule', 'kilnProgress', 'delete', 'changeSlot', 'changeSlotAndNotify'].includes(action) ||
+      (action === 'kilnProgress' && !kilnStages.some(([key]) => key === stage)) ||
+      ((changesSlot || date !== undefined || time !== undefined) &&
+      (!(changesSlot || action === 'confirm' || action === 'confirmSilently') || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
       new Date(date + 'T00:00:00Z').toJSON()?.slice(0, 10) !== date ||
       typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)))) {
     return json({ error: '請確認預約狀態及日期時間格式。' }, 400);
   }
-  const booking = await bookings(action === 'confirm' ? 'confirmAndNotify' : action, { code, date, time, retryKey: randomUUID() });
+  const booking = await bookings(action === 'confirm' ? 'confirmAndNotify' : action, {
+    code, date, time, stage, updated: availability.today(), retryKey: randomUUID()
+  });
   if (!booking) return json({ error: '查無預約，或 Apps Script 尚未更新。' }, 404);
-  if (booking.conflict) return json({ error: '這筆預約已確認，請重新整理名單。' }, 409);
-  if (action === 'reschedule') return json({ ok: true });
+  if (booking.conflict) return json({ error: action === 'kilnProgress'
+    ? '只有已確認的陶藝預約可以更新作品進度。'
+    : changesSlot ? '預約狀態已變更，請重新整理名單。' : '這筆預約已確認，請重新整理名單。' }, 409);
+  if (!sendsCard) return json({ ok: true });
+  if (booking.manualConfirmation) return json({ notification: 'handled' });
   if (!booking.code) return json({ error: '請先將 Apps Script 更新至最新版。' }, 503);
   if (booking.notified) return json({ notification: 'sent' });
   if (!booking.userId) return json({ notification: 'unlinked' });

@@ -1,13 +1,3 @@
-const kilnStages = [
-  ['drying', '乾燥中'],
-  ['waiting', '等待排窯'],
-  ['firing', '燒製中'],
-  ['inspection', '出窯檢查'],
-  ['complete', '燒製完成'],
-  ['awaiting-shipment', '待寄送'],
-  ['shipping', '寄送中，請留意包裹']
-];
-
 const kilnLookup = document.getElementById('kiln-lookup');
 const kilnCode = document.getElementById('kiln-code');
 const kilnMessage = document.getElementById('kiln-message');

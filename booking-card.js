@@ -9,7 +9,9 @@ function bookingLookupUrl(baseUrl, code) {
 }
 
 function bookingCard(booking, confirmation = false) {
-  const title = confirmation ? '體驗預約已確認' : '體驗預約申請';
+  const title = confirmation
+    ? (booking.slotChanged ? '體驗預約時段已更新' : '體驗預約已確認')
+    : '體驗預約申請';
   const shortCode = shortBookingCode(booking.code);
   const rows = [
     ['體驗', booking.experience],

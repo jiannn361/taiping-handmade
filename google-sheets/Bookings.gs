@@ -109,13 +109,17 @@ function publicBooking(row) {
   const details = bookingDetails(row);
   return { code, experience, date: status === '已確認' ? details.date || date : date,
     time: status === '已確認' ? details.time || time : time, people: Number(people),
+    ...(status === '已確認' && details.kilnStage ? { kilnStage: details.kilnStage, kilnUpdated: details.kilnUpdated } : {}),
     status: status === '已確認' ? 'confirmed' : status === '需另約時段' ? 'reschedule' : 'pending' };
 }
 
 function adminBooking(row) {
   const [, , , , , name, phone, , , , line_display_name, line_linked_at] = row;
+  const details = bookingDetails(row);
   return { ...publicBooking(row), name, phone, line_display_name, line_linked_at,
-    lineNotified: Boolean(bookingDetails(row).notified) };
+    lineNotified: Boolean(details.notified),
+    manualConfirmation: Boolean(details.manualConfirmation),
+    slotChanged: Boolean(details.slotChanged) };
 }
 
 const CLOSURE_PREFIX = 'BOOKING_CLOSED:';
@@ -173,16 +177,24 @@ function runBookingAction(sheet, action, data, props) {
   }
 
   if (!rowNumber) return null;
-  if (action === 'confirmAndNotify' || action === 'reschedule' || action === 'notificationSent') {
+  if (action === 'delete') {
+    sheet.deleteRow(rowNumber);
+    return { ok: true };
+  }
+  const changesSlot = action === 'changeSlot' || action === 'changeSlotAndNotify';
+  if (changesSlot || ['confirmAndNotify', 'confirmSilently', 'reschedule', 'notificationSent', 'kilnProgress'].includes(action)) {
     const row = readRow(rowNumber);
     const booking = publicBooking(row);
     const details = bookingDetails(row);
+    if (action === 'kilnProgress' &&
+        (booking.status !== 'confirmed' || !['手拉胚', '陶杯刻畫'].includes(booking.experience))) return { conflict: true };
     if (action === 'reschedule') {
       if (booking.status === 'confirmed') return { conflict: true };
       sheet.getRange(rowNumber, 8).setValue('需另約時段');
       return { ok: true };
     }
-    if (booking.status === 'confirmed' && data.date &&
+    if (changesSlot && booking.status !== 'confirmed') return { conflict: true };
+    if (!changesSlot && booking.status === 'confirmed' && data.date &&
         (data.date !== booking.date || data.time !== booking.time)) return { conflict: true };
     if (!hasDetails) {
       if (action === 'notificationSent') return null;
@@ -192,17 +204,46 @@ function runBookingAction(sheet, action, data, props) {
       header.setValue(BOOKING_DETAILS_HEADER);
     }
     const record = sheet.getRange(rowNumber, detailsColumn);
+    if (action === 'kilnProgress') {
+      if (details.kilnStage !== data.stage) {
+        record.setValue(JSON.stringify({ ...details, kilnStage: data.stage, kilnUpdated: data.updated }));
+      }
+      return { ok: true };
+    }
     if (action === 'notificationSent') {
       if (details.retryKey !== data.retryKey) return null;
       record.setValue(JSON.stringify({ ...details, notified: true }));
       return true;
     }
+    if (changesSlot && (data.date !== booking.date || data.time !== booking.time)) {
+      details.date = data.date;
+      details.time = data.time;
+      details.slotChanged = true;
+      delete details.manualConfirmation;
+      delete details.notified;
+      delete details.retryKey;
+      delete details.attemptedAt;
+      if (action === 'changeSlotAndNotify' && row[9]) {
+        details.retryKey = data.retryKey;
+        details.attemptedAt = Date.now();
+      }
+      record.setValue(JSON.stringify(details));
+    }
+    if (action === 'changeSlot') return { ok: true };
     if (booking.status !== 'confirmed') {
       details.date = data.date || booking.date;
       details.time = data.time || booking.time;
+      if (action === 'confirmSilently') details.manualConfirmation = true;
       record.setValue(JSON.stringify(details));
       sheet.getRange(rowNumber, 8).setValue('已確認');
     }
+    if (action === 'confirmSilently') {
+      if (!details.notified && !details.manualConfirmation) {
+        record.setValue(JSON.stringify({ ...details, manualConfirmation: true }));
+      }
+      return { ok: true };
+    }
+    if (details.manualConfirmation) return { manualConfirmation: true };
     if (row[9] && !details.retryKey) {
       details.retryKey = data.retryKey;
       details.attemptedAt = Date.now();

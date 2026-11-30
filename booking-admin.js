@@ -33,7 +33,10 @@ function adminBookingCard(row, session) {
     `預約人：${row.name}｜${row.phone}`,
     row.line_linked_at ? `已收到 LINE 訊息${row.line_display_name ? `｜LINE 名稱：${row.line_display_name}` : ''}` : '尚未收到 LINE 訊息',
     { confirmed: '已確認預約', reschedule: '需另約時段', pending: '待確認預約' }[row.status],
-    ...(row.status === 'confirmed' ? [row.lineNotified ? 'LINE 已受理確認通知' : '尚無 LINE 確認通知紀錄'] : [])
+    ...(row.status === 'confirmed' ? [row.slotChanged && row.lineNotified ? 'LINE 已受理改期通知'
+      : row.slotChanged && !row.manualConfirmation ? '新時段尚無 LINE 通知紀錄'
+      : row.lineNotified ? 'LINE 已受理確認通知'
+      : row.manualConfirmation ? '已手動確認，未發送小卡' : '尚無 LINE 確認通知紀錄'] : [])
   ];
   for (const detail of details) {
     const paragraph = document.createElement('p');
@@ -41,7 +44,8 @@ function adminBookingCard(row, session) {
     card.append(paragraph);
   }
 
-  if (row.status !== 'confirmed') {
+  {
+    const confirmed = row.status === 'confirmed';
     const form = document.createElement('form');
     form.className = 'booking-confirm-form';
     for (const [type, labelText, value] of [
@@ -58,16 +62,23 @@ function adminBookingCard(row, session) {
     }
     const confirm = document.createElement('button');
     confirm.className = 'secondary';
-    confirm.textContent = '確認預約並發送 LINE 通知';
-    form.append(confirm);
+    confirm.textContent = confirmed ? '儲存時段並發送 LINE 小卡' : '確認預約並發送 LINE 通知';
+    const confirmOnly = document.createElement('button');
+    confirmOnly.className = 'secondary';
+    confirmOnly.textContent = confirmed ? '只儲存時段' : '只標記已確認';
+    form.append(confirmOnly);
+    if (!confirmed || row.line_linked_at) form.append(confirm);
     form.addEventListener('submit', async event => {
       event.preventDefault();
-      confirm.disabled = true;
-      await loadBookings(session, { code: row.code, ...Object.fromEntries(new FormData(form)) });
-      confirm.disabled = false;
+      confirm.disabled = confirmOnly.disabled = true;
+      const slot = Object.fromEntries(new FormData(form));
+      const send = event.submitter === confirm;
+      const action = confirmed ? (send ? 'changeSlotAndNotify' : 'changeSlot') : (send ? 'confirm' : 'confirmSilently');
+      await loadBookings(session, { code: row.code, action, ...slot });
+      confirm.disabled = confirmOnly.disabled = false;
     });
     card.append(form);
-    if (row.status !== 'reschedule') {
+    if (!confirmed && row.status !== 'reschedule') {
       const reschedule = document.createElement('button');
       reschedule.type = 'button';
       reschedule.className = 'secondary';
@@ -75,14 +86,50 @@ function adminBookingCard(row, session) {
       reschedule.addEventListener('click', () => loadBookings(session, { code: row.code, action: 'reschedule' }));
       card.append(reschedule);
     }
-  } else if (!row.lineNotified && row.line_linked_at) {
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.className = 'secondary';
-    retry.textContent = '發送 LINE 確認通知';
-    retry.addEventListener('click', () => loadBookings(session, { code: row.code }));
-    card.append(retry);
   }
+  if (row.status === 'confirmed' && !row.lineNotified && !row.manualConfirmation) {
+    const handled = document.createElement('button');
+    handled.type = 'button';
+    handled.className = 'secondary';
+    handled.textContent = '標記為已手動確認';
+    handled.addEventListener('click', () => loadBookings(session, { code: row.code, action: 'confirmSilently' }));
+    card.append(handled);
+    if (row.line_linked_at) {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'secondary';
+      retry.textContent = row.slotChanged ? '發送改期 LINE 小卡' : '發送 LINE 確認通知';
+      retry.addEventListener('click', () => loadBookings(session, { code: row.code }));
+      card.append(retry);
+    }
+  }
+  if (row.status === 'confirmed' && ['手拉胚', '陶杯刻畫'].includes(row.experience)) {
+    const title = document.createElement('h3');
+    title.textContent = '陶藝作品進度';
+    const updated = document.createElement('p');
+    updated.textContent = row.kilnUpdated ? '最後更新｜' + row.kilnUpdated : '尚未登記進度';
+    const timeline = renderKilnStages(row.kilnStage, (stage, label) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'secondary';
+      button.textContent = label;
+      button.disabled = stage === row.kilnStage;
+      button.addEventListener('click', () => loadBookings(session, { code: row.code, action: 'kilnProgress', stage }));
+      return button;
+    });
+    card.append(title, updated, timeline);
+  }
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'secondary';
+  remove.textContent = '刪除預約';
+  remove.addEventListener('click', async () => {
+    if (!window.confirm(`確定刪除 ${shortBookingCode(row.code)}（${row.date} ${row.time}）？刪除後無法復原。`)) return;
+    remove.disabled = true;
+    await loadBookings(session, { code: row.code, action: 'delete' });
+    remove.disabled = false;
+  });
+  card.append(remove);
   return card;
 }
 
@@ -101,11 +148,18 @@ async function loadBookings(session, change) {
       const result = await update.json();
       if (!update.ok) throw new Error(result.error || '無法更新預約。');
       updateMessage = {
-        sent: '預約已確認，LINE 已受理確認通知。',
+        sent: '已儲存預約時段，LINE 已受理小卡通知。',
         unlinked: '預約已確認。客人尚未連結 LINE，請用其他方式通知。',
         failed: '預約已確認。LINE 發送結果未確認，可在名單重試。',
-        manual: '預約已確認。請先到 LINE 聊天室核對通知紀錄，再視需要手動聯絡。'
-      }[result.notification] || '已標記為需另約時段，請聯絡客人協調。';
+        manual: '預約已確認。請先到 LINE 聊天室核對通知紀錄，再視需要手動聯絡。',
+        handled: '此筆預約已手動確認。'
+      }[result.notification] || {
+        delete: '已刪除預約。',
+        changeSlot: '已儲存預約時段。',
+        confirmSilently: '已標記為已確認，未發送 LINE 小卡。',
+        kilnProgress: '已更新這筆預約的陶藝作品進度。',
+        reschedule: '已標記為需另約時段，請聯絡客人協調。'
+      }[change.action];
     }
     const code = codeInput.value.trim();
     const response = await fetch(`/api/bookings?code=${encodeURIComponent(code)}`, { headers, cache: 'no-store' });
