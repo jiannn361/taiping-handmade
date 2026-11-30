@@ -32,24 +32,39 @@ function adminBookingCard(row, session) {
   heading.style.overflowWrap = 'anywhere';
   card.append(heading);
 
+  const confirmed = row.status === 'confirmed';
+  const lineStatus = row.line_linked_at
+    ? `已收到 LINE 訊息${row.line_display_name ? `｜LINE 名稱：${row.line_display_name}` : ''}`
+    : '尚未收到 LINE 訊息';
+  const actions = confirmed ? document.createElement('details') : card;
+  if (confirmed) {
+    const summary = document.createElement('summary');
+    summary.textContent = '管理預約';
+    actions.append(summary);
+  }
   const details = [
     `${row.experience}｜${row.date} ${row.time}｜${row.people} 人`,
     `預約人：${row.name}｜${row.phone}`,
-    row.line_linked_at ? `已收到 LINE 訊息${row.line_display_name ? `｜LINE 名稱：${row.line_display_name}` : ''}` : '尚未收到 LINE 訊息',
-    { confirmed: '已確認預約', reschedule: '需另約時段', pending: '待確認預約' }[row.status],
-    ...(row.status === 'confirmed' ? [row.slotChanged && row.lineNotified ? 'LINE 已受理改期通知'
-      : row.slotChanged && !row.manualConfirmation ? '新時段尚無 LINE 通知紀錄'
-      : row.lineNotified ? 'LINE 已受理確認通知'
-      : row.manualConfirmation ? '已手動確認，未發送小卡' : '尚無 LINE 確認通知紀錄'] : [])
+    { confirmed: '已確認預約', reschedule: '需另約時段', pending: '待確認預約' }[row.status]
   ];
   for (const detail of details) {
     const paragraph = document.createElement('p');
     paragraph.textContent = detail;
     card.append(paragraph);
   }
+  const lineDetails = [lineStatus,
+    ...(confirmed ? [row.slotChanged && row.lineNotified ? 'LINE 已受理改期通知'
+      : row.slotChanged && !row.manualConfirmation ? '新時段尚無 LINE 通知紀錄'
+      : row.lineNotified ? 'LINE 已受理確認通知'
+      : row.manualConfirmation ? '已手動確認，未發送小卡' : '尚無 LINE 確認通知紀錄'] : [])
+  ];
+  for (const detail of lineDetails) {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = detail;
+    actions.append(paragraph);
+  }
 
   {
-    const confirmed = row.status === 'confirmed';
     const form = document.createElement('form');
     form.className = 'booking-confirm-form';
     for (const [type, labelText, value] of [
@@ -81,7 +96,7 @@ function adminBookingCard(row, session) {
       await loadBookings(session, { code: row.code, action, ...slot });
       confirm.disabled = confirmOnly.disabled = false;
     });
-    card.append(form);
+    actions.append(form);
     if (!confirmed && row.status !== 'reschedule') {
       const reschedule = document.createElement('button');
       reschedule.type = 'button';
@@ -97,19 +112,21 @@ function adminBookingCard(row, session) {
     handled.className = 'secondary';
     handled.textContent = '標記為已手動確認';
     handled.addEventListener('click', () => loadBookings(session, { code: row.code, action: 'confirmSilently' }));
-    card.append(handled);
+    actions.append(handled);
     if (row.line_linked_at) {
       const retry = document.createElement('button');
       retry.type = 'button';
       retry.className = 'secondary';
       retry.textContent = row.slotChanged ? '發送改期 LINE 小卡' : '發送 LINE 確認通知';
       retry.addEventListener('click', () => loadBookings(session, { code: row.code }));
-      card.append(retry);
+      actions.append(retry);
     }
   }
   if (row.status === 'confirmed' && ['手拉胚', '陶杯刻畫'].includes(row.experience)) {
-    const title = document.createElement('h3');
-    title.textContent = '陶藝作品進度';
+    const progress = document.createElement('details');
+    const title = document.createElement('summary');
+    const current = kilnStages.find(([stage]) => stage === row.kilnStage);
+    title.textContent = current ? '陶藝作品進度｜' + current[1] : '陶藝作品進度';
     const updated = document.createElement('p');
     updated.textContent = row.kilnUpdated ? '最後更新｜' + row.kilnUpdated : '尚未登記進度';
     const timeline = renderKilnStages(row.kilnStage, (stage, label) => {
@@ -121,7 +138,8 @@ function adminBookingCard(row, session) {
       button.addEventListener('click', () => loadBookings(session, { code: row.code, action: 'kilnProgress', stage }));
       return button;
     });
-    card.append(title, updated, timeline);
+    progress.append(title, updated, timeline);
+    card.append(progress);
   }
   const remove = document.createElement('button');
   remove.type = 'button';
@@ -133,7 +151,8 @@ function adminBookingCard(row, session) {
     await loadBookings(session, { code: row.code, action: 'delete' });
     remove.disabled = false;
   });
-  card.append(remove);
+  actions.append(remove);
+  if (confirmed) card.append(actions);
   return card;
 }
 
