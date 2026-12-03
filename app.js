@@ -15,15 +15,27 @@ $('form').addEventListener('input',update);update();
 
 
 
+const firingWaitNote=['柴燒需累積一定作品量後才會燒製，','需等待半年至一年','；完成後將另行通知。'];
 const notesByExperience={
-'手拉胚':['體驗時長：約40–60分鐘。','體驗地點：無二窯藝術空間。','建議體驗前先修剪指甲，避免指甲過長影響手作過程。','陶藝作品需經乾燥與柴燒，當天無法帶回。','柴燒需累積一定作品量後才會燒製，需等待半年至一年；完成後將另行通知。','作品可自取或郵寄（酌收運費 NT$100）。'],
-'陶杯刻畫':['體驗時長：約30–40分鐘。','體驗地點：無二窯藝術空間。','陶藝作品需經乾燥與柴燒，當天無法帶回。','柴燒需累積一定作品量後才會燒製，需等待半年至一年；完成後將另行通知。','作品可自取或郵寄（酌收運費 NT$100）。'],
+'手拉胚':['體驗時長：約40–60分鐘。','體驗地點：無二窯藝術空間。',['','建議體驗前先修剪指甲','，避免指甲過長影響手作過程。'],['陶藝作品需經乾燥與柴燒，','當天無法帶回','。'],firingWaitNote,'作品可自取或郵寄（酌收運費 NT$100）。'],
+'陶杯刻畫':['體驗時長：約30–40分鐘。','體驗地點：無二窯藝術空間。','陶藝作品需經乾燥與柴燒，當天無法帶回。',firingWaitNote,'作品可自取或郵寄（酌收運費 NT$100）。'],
 '植物槌染':['體驗時長：40–60分鐘。','體驗地點：雲梯廣場第一涼亭處。','施作時將花瓣或葉子以同一方向敲打，使植物汁液轉印到布料。','完成後撕去殘留葉片；為了讓顏色更持久，後續可浸泡鹽水／稀釋蘇打水，再鋪平晾乾。']
 };
 function showExperienceInfo(){
  const name=selection().value;
  $('info-title').textContent=name+'｜預約須知';
- $('experience-notes').replaceChildren(...notesByExperience[name].map(text=>{const li=document.createElement('li');li.textContent=text;return li;}));
+ $('experience-notes').replaceChildren(...notesByExperience[name].map(note=>{
+  const item=document.createElement('li');
+  if(typeof note==='string'){
+   item.textContent=note;
+  }else{
+   const [before,emphasis,after]=note;
+   const strong=document.createElement('strong');
+   strong.textContent=emphasis;
+   item.append(before,strong,after);
+  }
+  return item;
+ }));
 }
 $('form').addEventListener('change',e=>{if(e.target.name==='experience')showExperienceInfo();});
 showExperienceInfo();

@@ -94,3 +94,29 @@
 #review-instructions ul{margin:8px 0;padding-inline-start:1.3em;color:var(--ink);font-size:.9rem;line-height:1.55}
 #review-instructions li+li{margin-top:4px}
 #review-instructions .review-privacy{margin:8px 0 12px;font-size:.8rem;line-height:1.5}
+
+.booking-faq {
+  margin-top: 32px;
+  padding: clamp(18px, 4vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #fffdf8;
+  scroll-margin-top: 24px;
+}
+.booking-faq h2 { margin: 0 0 12px; }
+.booking-faq details { border-top: 1px solid var(--line); }
+.booking-faq summary {
+  padding: 14px 0;
+  color: var(--green);
+  font-weight: 700;
+  cursor: pointer;
+}
+.booking-faq p { margin: 0 0 16px; line-height: 1.75; }
+.booking-faq a { color: var(--green); text-decoration: underline; }
+
+#experience-notes strong {
+  color: var(--green);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

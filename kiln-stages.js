@@ -3,8 +3,8 @@ const kilnStages = [
   ['trimming-bisque', '修坯／素燒'],
   ['waiting', '等待排窯'],
   ['firing', '燒製中'],
-  ['inspection', '出窯檢查'],
   ['complete', '燒製完成'],
+  ['inspection', '出窯檢查'],
   ['awaiting-shipment', '待寄送'],
   ['shipping', '寄送中，請留意包裹']
 ];
