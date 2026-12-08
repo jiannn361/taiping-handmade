@@ -21,6 +21,7 @@ function bookingDateReason(value,config,now,experience){
 
 function allowedBookingTimes(value,experience){
  if(!value)return [];
+ if(experience==='植物槌染')return ['10:00','10:30','14:00','14:30','15:00','15:30','16:00'];
  const day=new Date(value+'T12:00:00+08:00').getUTCDay();
  if(['手拉胚','陶杯刻畫'].includes(experience)&&[0,6].includes(day))return ['15:00','15:30','16:00'];
  return Array.from({length:13},(_,i)=>{const m=600+i*30;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');});
